@@ -12,6 +12,9 @@ wrangler.toml
 data/
 local/
 *.csv
+*.sql
+!migrations/*.sql
+!ejemplos/*.sql
 *.xlsx
 *.sqlite
 *.db

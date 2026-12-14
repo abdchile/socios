@@ -4,85 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Socios</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
-    form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
-    input, select, button { font: inherit; padding: .35rem .5rem; }
-    .tabla { overflow-x: auto; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8884; }
-  </style>
+  <link rel="stylesheet" href="/estilos.css">
 </head>
 <body>
-  <h1 id="titulo">Socios</h1>
+  <h1><a href="#/" id="titulo">Socios</a></h1>
   <p id="estado" role="status"></p>
-  <form id="nuevo">
-    <input name="nombres" placeholder="Nombres o razón social" required>
-    <input name="apellidos" placeholder="Apellidos">
-    <input name="email" type="email" placeholder="Correo">
-    <input name="fecha_ingreso" type="date" aria-label="Fecha de ingreso">
-    <select name="tipo_id" aria-label="Tipo de socio"></select>
-    <select name="persona" aria-label="Tipo de persona">
-      <option value="natural">Persona natural</option>
-      <option value="juridica">Persona jurídica</option>
-    </select>
-    <button>Agregar</button>
-  </form>
-  <div class="tabla">
-    <table>
-      <thead><tr><th>Apellidos</th><th>Nombres</th><th>Tipo</th><th>Correo</th><th>Ingreso</th><th>Baja</th></tr></thead>
-      <tbody id="filas"></tbody>
-    </table>
-  </div>
-  <script type="module">
-    const $ = (id) => document.getElementById(id);
-    const form = $("nuevo");
-
-    async function api(ruta, opciones) {
-      const r = await fetch(`/v1/${ruta}`, opciones);
-      const datos = await r.json();
-      if (!r.ok) throw new Error(datos.error);
-      return datos;
-    }
-
-    async function listar() {
-      const socios = await api("socios");
-      $("filas").replaceChildren(...socios.map((s) => {
-        const tr = document.createElement("tr");
-        for (const campo of ["apellidos", "nombres", "tipo", "email", "fecha_ingreso", "fecha_baja"]) {
-          tr.insertCell().textContent = s[campo] ?? "";
-        }
-        return tr;
-      }));
-      $("estado").textContent = `${socios.length} registrados`;
-    }
-
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const datos = Object.fromEntries(new FormData(form));
-      datos.tipo_id = Number(datos.tipo_id);
-      try {
-        await api("socios", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(datos),
-        });
-        form.reset();
-        await listar();
-      } catch (error) {
-        $("estado").textContent = error.message;
-      }
-    });
-
-    try {
-      const [yo, tipos] = await Promise.all([api("yo"), api("tipos")]);
-      $("titulo").textContent = `Socios · ${yo.organizacion}`;
-      form.tipo_id.replaceChildren(...tipos.map((t) => new Option(t.nombre, t.id)));
-      await listar();
-    } catch (error) {
-      $("estado").textContent = error.message;
-    }
-  </script>
+  <main id="vista"></main>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

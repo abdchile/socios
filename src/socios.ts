@@ -4,9 +4,20 @@ import type { AppEnv } from "./types";
 const TEXTOS = [
   "nombres", "apellidos", "identificador", "email", "telefono",
   "direccion", "fecha_ingreso", "fecha_baja", "motivo_baja", "notas",
+  "contacto", "asignado_a", "cuota_desde",
 ] as const;
 
-const CAMPOS = ["tipo_id", "persona", ...TEXTOS] as const;
+const ENTEROS = ["tipo_id", "numero", "cuota_acordada"] as const;
+const CAMPOS = [...ENTEROS, "persona", "estado", ...TEXTOS] as const;
+
+// Los registros antiguos a veces solo conservan el año o el mes: no se inventan días.
+const FECHA_PARCIAL = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
+const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const CANALES = ["telefono", "whatsapp", "correo", "en_persona", "otro"];
+const RESULTADOS = [
+  "sin_respuesta", "en_conversacion", "confirmado", "quiere_retirarse", "datos_erroneos",
+];
 
 type Valores = Partial<Record<(typeof CAMPOS)[number], string | number | null>>;
 
@@ -16,9 +27,18 @@ function leer(cuerpo: unknown): Valores | string {
   const entrada = cuerpo as Record<string, unknown>;
   const v: Valores = {};
 
-  if ("tipo_id" in entrada) {
-    if (!Number.isInteger(entrada.tipo_id)) return "tipo_id debe ser un número entero";
-    v.tipo_id = entrada.tipo_id as number;
+  for (const campo of ENTEROS) {
+    if (!(campo in entrada)) continue;
+    const x = entrada[campo];
+    if (x === null && campo !== "tipo_id") v[campo] = null;
+    else if (Number.isInteger(x) && (x as number) >= 0) v[campo] = x as number;
+    else return `${campo} debe ser un número entero`;
+  }
+  if ("estado" in entrada) {
+    if (!["vigente", "por_confirmar", "baja"].includes(entrada.estado as string)) {
+      return "estado inválido";
+    }
+    v.estado = entrada.estado as string;
   }
   if ("persona" in entrada) {
     if (entrada.persona !== "natural" && entrada.persona !== "juridica") {
@@ -31,10 +51,11 @@ function leer(cuerpo: unknown): Valores | string {
     const x = entrada[campo];
     if (x !== null && typeof x !== "string") return `${campo} debe ser texto`;
     const texto = x?.trim() || null;
-    if (texto && campo.startsWith("fecha_") && !/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
-      return `${campo} debe tener formato AAAA-MM-DD`;
+    if (texto && campo.startsWith("fecha_") && !FECHA_PARCIAL.test(texto)) {
+      return `${campo} debe ser AAAA, AAAA-MM o AAAA-MM-DD`;
     }
-    v[campo] = texto;
+    if (texto && campo === "cuota_desde" && !MES.test(texto)) return "cuota_desde debe ser AAAA-MM";
+    v[campo] = campo === "asignado_a" ? (texto?.toLowerCase() ?? null) : texto;
   }
   if ("nombres" in v && !v.nombres) return "nombres es obligatorio";
   return v;
@@ -43,6 +64,7 @@ function leer(cuerpo: unknown): Valores | string {
 // Traduce las restricciones de la base a errores legibles.
 function errorDeBase(e: unknown): string {
   const m = String(e);
+  if (m.includes("socios.numero")) return "ya existe un socio con ese número";
   if (m.includes("UNIQUE")) return "ya existe un socio con ese identificador";
   if (m.includes("FOREIGN KEY")) return "tipo de socio inexistente";
   throw e;
@@ -52,10 +74,46 @@ export const socios = new Hono<AppEnv>();
 
 socios.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT s.*, t.nombre AS tipo FROM socios s JOIN tipos_socio t ON t.id = s.tipo_id
-     ORDER BY s.apellidos, s.nombres`,
+    `SELECT s.*, t.nombre AS tipo, g.resultado AS ultimo_resultado, g.fecha AS ultimo_contacto
+     FROM socios s
+     JOIN tipos_socio t ON t.id = s.tipo_id
+     LEFT JOIN seguimientos g ON g.id = (SELECT MAX(id) FROM seguimientos WHERE socio_id = s.id)
+     ORDER BY COALESCE(s.apellidos, s.nombres) COLLATE NOCASE, s.nombres COLLATE NOCASE`,
   ).all();
   return c.json(results);
+});
+
+socios.get("/:id", async (c) => {
+  const id = c.req.param("id");
+  const socio = await c.env.DB.prepare("SELECT * FROM socios WHERE id = ?").bind(id).first();
+  if (!socio) return c.json({ error: "no existe" }, 404);
+  const { results } = await c.env.DB.prepare(
+    "SELECT * FROM seguimientos WHERE socio_id = ? ORDER BY id DESC",
+  )
+    .bind(id)
+    .all();
+  return c.json({ ...socio, seguimientos: results });
+});
+
+socios.post("/:id/seguimientos", async (c) => {
+  const cuerpo = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const { canal, resultado, nota } = cuerpo ?? {};
+  if (!CANALES.includes(canal as string)) return c.json({ error: "canal inválido" }, 400);
+  if (!RESULTADOS.includes(resultado as string)) return c.json({ error: "resultado inválido" }, 400);
+  if (nota != null && typeof nota !== "string") return c.json({ error: "nota debe ser texto" }, 400);
+
+  try {
+    const fila = await c.env.DB.prepare(
+      `INSERT INTO seguimientos (socio_id, canal, resultado, nota, autor)
+       VALUES (?, ?, ?, ?, ?) RETURNING *`,
+    )
+      .bind(c.req.param("id"), canal, resultado, (nota as string)?.trim() || null, c.get("usuario"))
+      .first();
+    return c.json(fila, 201);
+  } catch (e) {
+    if (String(e).includes("FOREIGN KEY")) return c.json({ error: "no existe" }, 404);
+    throw e;
+  }
 });
 
 socios.post("/", async (c) => {

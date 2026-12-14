@@ -23,5 +23,6 @@ migrations_dir = "migrations"
 
 [vars]
 ORG_NOMBRE = "Mi Asociación"
+PREFIJO_TELEFONO = ""     # código de país para WhatsApp, p. ej. "34"
 ACCESS_TEAM_DOMAIN = ""   # p. ej. tu-equipo.cloudflareaccess.com
 ACCESS_AUD = ""           # AUD tag de la aplicación de Access

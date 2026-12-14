@@ -3,7 +3,9 @@
 CRM de socios para asociaciones gremiales, corporaciones y otras organizaciones.
 Corre en Cloudflare Workers y guarda los datos en D1 (SQLite), en tu propia cuenta.
 
-Estado: versión inicial. Permite registrar, listar y (por API) actualizar socios.
+Permite llevar el registro de socios y el seguimiento de los contactos con cada
+uno: a quién le toca, en qué quedó la conversación y qué cuota se acordó.
+Funciona en el teléfono, con enlaces para llamar, escribir por WhatsApp o correo.
 
 ## Los datos no van en este repositorio
 
@@ -34,8 +36,13 @@ Abre http://localhost:8787.
 3. Completa `routes`, `ORG_NOMBRE`, `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` en `wrangler.toml`.
 4. `npm run db:migrate:remote && npm run deploy`
 
-Sin Access configurado la API rechaza todas las peticiones. Toda persona que
-Access admita puede ver y editar el registro (todavía no hay roles).
+Sin Access configurado la API rechaza todas las peticiones. Además, cada correo
+debe estar en la tabla `usuarios` (todos pueden ver y editar; no hay roles):
+
+```sh
+npx wrangler d1 execute DB --remote --command \
+  "INSERT INTO usuarios (email, nombre) VALUES ('persona@example.org', 'Nombre')"
+```
 
 ## Tipos de socio
 
@@ -46,9 +53,11 @@ cuota y si tienen voz y voto. La instalación parte con un tipo llamado "Socio".
 
 | Método | Ruta | Uso |
 |---|---|---|
-| GET | `/v1/yo` | Usuario y nombre de la organización |
+| GET | `/v1/yo` | Usuario, organización y usuarios de la app |
 | GET | `/v1/tipos` | Tipos de socio |
-| GET | `/v1/socios` | Lista de socios |
+| GET | `/v1/socios` | Lista de socios, con el último contacto de cada uno |
+| GET | `/v1/socios/:id` | Ficha e historial de contactos |
+| POST | `/v1/socios/:id/seguimientos` | Registrar un contacto (`canal`, `resultado`, `nota`) |
 | POST | `/v1/socios` | Crear (`nombres` y `tipo_id` obligatorios) |
 | PATCH | `/v1/socios/:id` | Actualizar; para dar de baja, `fecha_baja` y `motivo_baja` |
 

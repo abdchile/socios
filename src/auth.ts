@@ -39,3 +39,15 @@ export const autenticar: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   return next();
 };
+
+// Además de pasar por Access, el correo debe estar en la tabla `usuarios`: un
+// error en la política de Access no basta para ver los datos.
+export const autorizar: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const usuario = c.get("usuario");
+  if (usuario === "dev@localhost") return next(); // solo existe sin Access, en local
+  const fila = await c.env.DB.prepare("SELECT 1 FROM usuarios WHERE email = ?")
+    .bind(usuario.toLowerCase())
+    .first();
+  if (!fila) return c.json({ error: `${usuario} no tiene permiso en esta app` }, 403);
+  return next();
+};

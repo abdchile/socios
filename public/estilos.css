@@ -18,3 +18,4 @@ li a { display: block; color: inherit; text-decoration: none; }
 form.ficha { display: grid; gap: .5rem; }
 form.ficha label { display: grid; font-size: .85rem; }
 .nota { white-space: pre-wrap; }
+[hidden] { display: none !important; }

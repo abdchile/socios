@@ -47,7 +47,10 @@ npx wrangler d1 execute DB --remote --command \
 ## Tipos de socio
 
 Cada asociación define los suyos en la tabla `tipos_socio`, indicando si pagan
-cuota y si tienen voz y voto. La instalación parte con un tipo llamado "Socio".
+cuota y si tienen voz y voto. La columna `persona` limita un tipo a personas
+`natural` o `juridica`; vacía admite ambas. Con `al_ingresar = 0` un tipo no se
+ofrece al crear un socio y solo se asigna después. La instalación parte con un tipo
+llamado "Socio".
 
 ## API
 
@@ -57,7 +60,7 @@ cuota y si tienen voz y voto. La instalación parte con un tipo llamado "Socio".
 | GET | `/v1/tipos` | Tipos de socio |
 | GET | `/v1/socios` | Lista de socios, con el último contacto de cada uno |
 | GET | `/v1/socios/:id` | Ficha e historial de contactos |
-| POST | `/v1/socios/:id/seguimientos` | Registrar un contacto (`canal`, `resultado`, `nota`) |
+| POST | `/v1/socios/:id/seguimientos` | Registrar un contacto (`canal`, `nota`) |
 | POST | `/v1/socios` | Crear (`nombres` y `tipo_id` obligatorios) |
 | PATCH | `/v1/socios/:id` | Actualizar; para dar de baja, `fecha_baja` y `motivo_baja` |
 

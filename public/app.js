@@ -5,13 +5,6 @@ const ESTADOS = { vigente: "Vigente", por_confirmar: "Por confirmar", baja: "De 
 const CANALES = {
   telefono: "Teléfono", whatsapp: "WhatsApp", correo: "Correo", en_persona: "En persona", otro: "Otro",
 };
-const RESULTADOS = {
-  sin_respuesta: "Sin respuesta",
-  en_conversacion: "En conversación",
-  confirmado: "Confirmado: datos al día y sigue",
-  quiere_retirarse: "Quiere retirarse",
-  datos_erroneos: "Datos de contacto erróneos",
-};
 
 let yo, tipos;
 // Los filtros se conservan al entrar y salir de una ficha.
@@ -52,11 +45,14 @@ const personas = (actual) => {
   return mapa;
 };
 
+// La base guarda las fechas en UTC como "AAAA-MM-DD HH:MM:SS".
+const momento = (fecha) => new Date(fecha.replace(" ", "T") + "Z");
+
 const normalizar = (t) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 async function lista() {
   const socios = await api("socios");
-  const resultados = el("ul");
+  const filas = el("ul");
   const cuenta = el("p", { class: "detalle" });
 
   function pintar() {
@@ -65,19 +61,19 @@ async function lista() {
       (filtros.estado === "todos" ||
         (filtros.estado === "activos" ? s.estado !== "baja" : s.estado === filtros.estado)) &&
       (filtros.seguimiento === "todos" ||
-        (s.ultimo_resultado ?? "pendiente") === filtros.seguimiento) &&
+        Boolean(s.ultimo_contacto) === (filtros.seguimiento === "contactados")) &&
       (!filtros.mios || s.asignado_a === yo.usuario) &&
       normalizar(`${s.nombres} ${s.apellidos ?? ""} ${s.numero ?? ""} ${s.email ?? ""}`).includes(texto));
 
     cuenta.textContent = `${elegidos.length} de ${socios.length}`;
-    resultados.replaceChildren(...elegidos.map((s) =>
+    filas.replaceChildren(...elegidos.map((s) =>
       el("li", {}, el("a", { href: `#/socio/${s.id}` },
         el("strong", {}, nombre(s)),
         el("div", { class: "detalle" }, [
           s.numero ? `Nº ${s.numero}` : "Sin número",
           s.tipo,
           ESTADOS[s.estado],
-          s.ultimo_resultado ? RESULTADOS[s.ultimo_resultado] : "Sin contactar",
+          s.ultimo_contacto ? `Contactado el ${momento(s.ultimo_contacto).toLocaleDateString("es")}` : "Sin contactar",
           s.asignado_a ? quien(s.asignado_a) : null,
         ].filter(Boolean).join(" · "))))));
   }
@@ -93,11 +89,11 @@ async function lista() {
       el("select", { "aria-label": "Estado", onchange: filtrar("estado") },
         ...opciones({ activos: "Vigentes y por confirmar", ...ESTADOS, todos: "Todos" }, filtros.estado)),
       el("select", { "aria-label": "Seguimiento", onchange: filtrar("seguimiento") },
-        ...opciones({ todos: "Cualquier seguimiento", pendiente: "Sin contactar", ...RESULTADOS }, filtros.seguimiento)),
+        ...opciones({ todos: "Con o sin contacto", pendiente: "Sin contactar", contactados: "Contactados" }, filtros.seguimiento)),
       el("label", {}, el("input", { type: "checkbox", checked: filtros.mios, onchange: filtrar("mios") }), " Asignados a mí"),
       el("a", { class: "boton", href: "#/nuevo" }, "Nuevo socio")),
     cuenta,
-    resultados);
+    filas);
   pintar();
 }
 
@@ -138,7 +134,7 @@ function ficha(s) {
     const datos = {};
     // Solo se envía lo que cambió, para no pisar ediciones de otra persona.
     for (const control of e.target.elements) {
-      if (!control.name) continue;
+      if (!control.name || control.disabled) continue;
       const valor = control.value.trim();
       if (s.id && valor === String(s[control.name] ?? "").trim()) continue;
       datos[control.name] = enteros.includes(control.name)
@@ -154,12 +150,44 @@ function ficha(s) {
     });
   }
 
+  // El tipo de persona se elige al crear el socio y después no cambia.
+  const persona = lista("Tipo de persona", "persona", { natural: "Natural", juridica: "Jurídica" });
+  const selector = persona.querySelector("select");
+  selector.disabled = Boolean(s.id);
+  const nombres = campo("Nombres", "nombres", { required: true });
+  const apellidos = campo("Apellidos", "apellidos");
+  const contacto = campo("Persona de contacto", "contacto");
+  const tipo = lista("Tipo de socio", "tipo_id", {});
+  const selectorTipo = tipo.querySelector("select");
+  selectorTipo.required = true;
+
+  // Un campo que no corresponde se oculta y se desactiva, para que no se envíe.
+  function ajustar() {
+    const juridica = selector.value === "juridica";
+    nombres.firstChild.textContent = juridica ? "Razón social" : "Nombres";
+    for (const [etiqueta, visible] of [[apellidos, !juridica], [contacto, juridica]]) {
+      etiqueta.hidden = !visible;
+      etiqueta.querySelector("input").disabled = !visible;
+    }
+    // Solo se ofrecen los tipos que admiten esta clase de persona y, al crear, los de ingreso.
+    const admitidos = tipos.filter((t) =>
+      (!t.persona || t.persona === selector.value) && (s.id || t.al_ingresar));
+    const elegido = selectorTipo.value || String(s.tipo_id ?? "");
+    const actual = admitidos.some((t) => String(t.id) === elegido) ? elegido
+      : admitidos.length === 1 ? String(admitidos[0].id) : "";
+    selectorTipo.replaceChildren(
+      ...(actual ? [] : [el("option", { value: "", selected: true }, "Elegir…")]),
+      ...admitidos.map((t) => el("option", { value: t.id, selected: String(t.id) === actual }, t.nombre)));
+  }
+  selector.addEventListener("change", ajustar);
+  ajustar();
+
   return el("form", { class: "ficha", onsubmit: guardar },
-    campo("Nombres o razón social", "nombres", { required: true }),
-    campo("Apellidos", "apellidos"),
-    lista("Tipo de persona", "persona", { natural: "Natural", juridica: "Jurídica" }),
-    campo("Persona de contacto", "contacto"),
-    lista("Tipo de socio", "tipo_id", Object.fromEntries(tipos.map((t) => [t.id, t.nombre]))),
+    persona,
+    nombres,
+    apellidos,
+    contacto,
+    tipo,
     lista("Estado", "estado", ESTADOS),
     lista("Asignado a", "asignado_a", personas(s.asignado_a)),
     campo("Cuota acordada", "cuota_acordada", { type: "number", min: 0, inputmode: "numeric" }),
@@ -195,14 +223,12 @@ async function detalle(id) {
     el("h2", {}, "Registrar contacto"),
     el("form", { class: "ficha", onsubmit: registrar },
       el("label", {}, "Canal", el("select", { name: "canal" }, ...opciones(CANALES))),
-      el("label", {}, "Resultado", el("select", { name: "resultado" }, ...opciones(RESULTADOS))),
       el("label", {}, "Qué dijo (cuotas, datos, etc.)", el("textarea", { name: "nota", rows: 3 })),
       el("button", {}, "Registrar")),
     el("ul", {}, ...s.seguimientos.map((g) =>
       el("li", {},
         el("div", { class: "detalle" },
-          `${new Date(g.fecha.replace(" ", "T") + "Z").toLocaleString("es")} · ${quien(g.autor)} · ${CANALES[g.canal]}`),
-        el("strong", {}, RESULTADOS[g.resultado]),
+          `${momento(g.fecha).toLocaleString("es")} · ${quien(g.autor)} · ${CANALES[g.canal]}`),
         g.nota ? el("div", { class: "nota" }, g.nota) : null))),
     el("h2", {}, "Datos"),
     ficha(s));
@@ -222,7 +248,7 @@ async function mostrar() {
   const [, id] = location.hash.match(/^#\/socio\/(\d+)$/) ?? [];
   if (id) return detalle(id);
   if (location.hash === "#/nuevo") {
-    const vacio = { persona: "natural", estado: "vigente", tipo_id: tipos[0]?.id };
+    const vacio = { persona: "natural", estado: "vigente" };
     return vista.replaceChildren(el("a", { href: "#/" }, "← Volver a la lista"), el("h2", {}, "Nuevo socio"), ficha(vacio));
   }
   return lista();

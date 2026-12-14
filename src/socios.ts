@@ -15,9 +15,6 @@ const FECHA_PARCIAL = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const CANALES = ["telefono", "whatsapp", "correo", "en_persona", "otro"];
-const RESULTADOS = [
-  "sin_respuesta", "en_conversacion", "confirmado", "quiere_retirarse", "datos_erroneos",
-];
 
 type Valores = Partial<Record<(typeof CAMPOS)[number], string | number | null>>;
 
@@ -70,11 +67,26 @@ function errorDeBase(e: unknown): string {
   throw e;
 }
 
+// Devuelve un mensaje si el tipo de socio no se puede asignar.
+async function revisarTipo(db: D1Database, tipoId: unknown, persona: string, nuevo = false) {
+  const tipo = await db
+    .prepare("SELECT nombre, persona, al_ingresar FROM tipos_socio WHERE id = ?")
+    .bind(tipoId)
+    .first<{ nombre: string; persona: string | null; al_ingresar: number }>();
+  if (!tipo) return "tipo de socio inexistente";
+  if (tipo.persona && tipo.persona !== persona) {
+    const clase = tipo.persona === "juridica" ? "jurídicas" : "naturales";
+    return `el tipo ${tipo.nombre} es solo para personas ${clase}`;
+  }
+  if (nuevo && !tipo.al_ingresar) return `el tipo ${tipo.nombre} no se asigna al crear un socio`;
+  return null;
+}
+
 export const socios = new Hono<AppEnv>();
 
 socios.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT s.*, t.nombre AS tipo, g.resultado AS ultimo_resultado, g.fecha AS ultimo_contacto
+    `SELECT s.*, t.nombre AS tipo, g.fecha AS ultimo_contacto
      FROM socios s
      JOIN tipos_socio t ON t.id = s.tipo_id
      LEFT JOIN seguimientos g ON g.id = (SELECT MAX(id) FROM seguimientos WHERE socio_id = s.id)
@@ -97,17 +109,16 @@ socios.get("/:id", async (c) => {
 
 socios.post("/:id/seguimientos", async (c) => {
   const cuerpo = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-  const { canal, resultado, nota } = cuerpo ?? {};
+  const { canal, nota } = cuerpo ?? {};
   if (!CANALES.includes(canal as string)) return c.json({ error: "canal inválido" }, 400);
-  if (!RESULTADOS.includes(resultado as string)) return c.json({ error: "resultado inválido" }, 400);
   if (nota != null && typeof nota !== "string") return c.json({ error: "nota debe ser texto" }, 400);
 
   try {
     const fila = await c.env.DB.prepare(
-      `INSERT INTO seguimientos (socio_id, canal, resultado, nota, autor)
-       VALUES (?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO seguimientos (socio_id, canal, nota, autor)
+       VALUES (?, ?, ?, ?) RETURNING *`,
     )
-      .bind(c.req.param("id"), canal, resultado, (nota as string)?.trim() || null, c.get("usuario"))
+      .bind(c.req.param("id"), canal, (nota as string)?.trim() || null, c.get("usuario"))
       .first();
     return c.json(fila, 201);
   } catch (e) {
@@ -120,6 +131,9 @@ socios.post("/", async (c) => {
   const v = leer(await c.req.json().catch(() => null));
   if (typeof v === "string") return c.json({ error: v }, 400);
   if (!v.nombres || !v.tipo_id) return c.json({ error: "nombres y tipo_id son obligatorios" }, 400);
+
+  const problema = await revisarTipo(c.env.DB, v.tipo_id, String(v.persona ?? "natural"), true);
+  if (problema) return c.json({ error: problema }, 400);
 
   const columnas = CAMPOS.filter((k) => k in v);
   try {
@@ -138,8 +152,18 @@ socios.post("/", async (c) => {
 socios.patch("/:id", async (c) => {
   const v = leer(await c.req.json().catch(() => null));
   if (typeof v === "string") return c.json({ error: v }, 400);
+  if ("persona" in v) return c.json({ error: "el tipo de persona no se puede cambiar" }, 400);
   const columnas = CAMPOS.filter((k) => k in v);
   if (columnas.length === 0) return c.json({ error: "nada que actualizar" }, 400);
+
+  if ("tipo_id" in v) {
+    const socio = await c.env.DB.prepare("SELECT persona FROM socios WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<{ persona: string }>();
+    if (!socio) return c.json({ error: "no existe" }, 404);
+    const problema = await revisarTipo(c.env.DB, v.tipo_id, socio.persona);
+    if (problema) return c.json({ error: problema }, 400);
+  }
 
   try {
     const fila = await c.env.DB.prepare(

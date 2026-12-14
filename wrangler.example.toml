@@ -1,0 +1,27 @@
+# Copia este archivo a wrangler.toml (ignorado por git) y completa tus valores.
+name = "socios"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+
+# Sin *.workers.dev ni URLs de vista previa: ahí Access no protege. Van antes de
+# [assets]: debajo, TOML los toma como parte de esa tabla y wrangler los ignora.
+workers_dev = false
+preview_urls = false
+
+# Tu dominio, protegido por una aplicación de Cloudflare Access.
+# routes = [{ pattern = "socios.example.org", custom_domain = true }]
+
+[assets]
+directory = "./public"
+run_worker_first = ["/v1/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "socios"
+database_id = "REEMPLAZAR_TRAS_wrangler_d1_create"
+migrations_dir = "migrations"
+
+[vars]
+ORG_NOMBRE = "Mi Asociación"
+ACCESS_TEAM_DOMAIN = ""   # p. ej. tu-equipo.cloudflareaccess.com
+ACCESS_AUD = ""           # AUD tag de la aplicación de Access

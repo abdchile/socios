@@ -1,0 +1,18 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env*
+*.log
+.DS_Store
+
+# Configuración propia de cada asociación (dominios, IDs, Access)
+wrangler.toml
+
+# Datos de socios: nunca van al repo
+data/
+local/
+*.csv
+*.xlsx
+*.sqlite
+*.db
+*.pdf

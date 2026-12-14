@@ -1,0 +1,2 @@
+# Copia a .dev.vars. Desactiva Access SOLO para peticiones a localhost.
+DEV_SIN_ACCESS=1

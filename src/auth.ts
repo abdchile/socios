@@ -13,6 +13,7 @@ const LOCALES = new Set(["localhost", "127.0.0.1"]);
 export const autenticar: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.env.DEV_SIN_ACCESS === "1" && LOCALES.has(new URL(c.req.url).hostname)) {
     c.set("usuario", "dev@localhost");
+    c.set("sinAccess", true);
     return next();
   }
   const { ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: aud } = c.env;
@@ -44,7 +45,7 @@ export const autenticar: MiddlewareHandler<AppEnv> = async (c, next) => {
 // error en la política de Access no basta para ver los datos.
 export const autorizar: MiddlewareHandler<AppEnv> = async (c, next) => {
   const usuario = c.get("usuario");
-  if (usuario === "dev@localhost") return next(); // solo existe sin Access, en local
+  if (c.get("sinAccess")) return next(); // desarrollo en local
   const fila = await c.env.DB.prepare("SELECT 1 FROM usuarios WHERE email = ?")
     .bind(usuario.toLowerCase())
     .first();

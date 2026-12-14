@@ -7,5 +7,5 @@ export type AppEnv = {
     ACCESS_AUD?: string;
     DEV_SIN_ACCESS?: string;
   };
-  Variables: { usuario: string };
+  Variables: { usuario: string; sinAccess?: boolean };
 };
